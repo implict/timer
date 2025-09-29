@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TIMER APP</title>
+    <!-- Tailwind CSS CDN 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Pretendard 폰트 로드 */
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css');
+        
+        body {
+            /* 폰트를 Pretendard로 설정 */
+            font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, 'Helvetica Neue', 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', sans-serif;
+            background-color: #000000; /* 순수한 검은색 배경 */
+        }
+        
+        .button-shadow {
+            /* 기존 CSS border 제거 및 그림자 조정 */
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
+            transition: transform 0.1s ease-in-out;
+            outline: none; /* 포커스 아웃라인 제거 */
+        }
+        .button-shadow:active {
+            /* 클릭 시 약간 눌리는 효과 */
+            transform: translateY(1px);
+        }
+        
+        /* 타이머 숫자 스크롤 및 타이핑 가능 시점 힌트를 위한 스타일 */
+        .timer-settable {
+            cursor: ns-resize; /* 상하 스크롤 힌트 커서 */
+            transition: color 0.2s;
+            outline: none; 
+            user-select: none;
+        }
+        .timer-settable:hover {
+            color: #d1d5db; /* hover 시 약간 밝은 회색 (Gray-300) */
+        }
+        /* 포커스 시 입력 커서(캐럿)를 숨김 */
+        .timer-settable:focus {
+            caret-color: transparent; 
+        }
+        
+        /* 콜론의 수직 위치를 조정하기 위한 스타일 */
+        .raised-colon {
+            display: inline-block; 
+            /* 폰트 크기를 숫자의 80%로 줄임 */
+            font-size: 80%; 
+            /* 수직 정렬을 가운데로 설정 */
+            vertical-align: middle; 
+            /* 라인 높이를 1로 설정하여 폰트의 기본 줄 높이 영향 최소화 */
+            line-height: 1; 
+            /* 상대 위치로 명확하게 위로 올림 (y값이 작아지는 방향) */
+            position: relative;
+            top: -0.2em; /* 이전 -0.1em에서 -0.2em으로 더 위로 올림 */
+            /* 숫자의 굵기와 동일하게 설정 */
+            font-weight: 200; 
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <!-- 타이머 컨테이너 (순수 검은색 배경) -->
+    <div id="timer-app" class="w-full max-w-lg bg-black p-8 md:p-12 rounded-2xl shadow-2xl">
+
+        <!-- 타이틀: 폰트 굵기 light (font-light)로 수정 -->
+        <h1 class="text-4xl font-light text-white mb-16 text-center tracking-widest">TIMER</h1>
+        
+        <!-- 시간 표시 영역 -->
+        <div class="text-center mb-16">
+            <!-- 타이머 숫자: 카운트다운 시간 표시 및 스크롤/타이핑 설정 가능 영역 -->
+            <div id="timer-display" class="timer-settable text-8xl md:text-9xl font-extralight text-white tracking-wider" contenteditable="true">
+                05:00
+            </div>
+        </div>
+
+        <!-- 컨트롤 버튼 영역 (테두리 정렬을 위해 부모가 border를 가짐) -->
+        <div class="flex flex-col sm:flex-row gap-0 justify-center border border-gray-700 rounded-none">
+            
+            <!-- 시작 / 일시정지 버튼 -->
+            <button id="start-pause-btn" 
+                    class="button-shadow flex-1 py-4 px-6 font-bold text-lg transition duration-200 
+                           bg-white hover:bg-gray-200 text-black rounded-none 
+                           sm:border-r sm:border-gray-700"> <!-- 데스크톱에서만 오른쪽 테두리(구분선) 적용 -->
+                START
+            </button>
+            
+            <!-- 리셋 버튼 -->
+            <button id="reset-btn" 
+                    class="button-shadow flex-1 py-4 px-6 font-bold text-lg transition duration-200 
+                           bg-white hover:bg-gray-200 text-black rounded-none 
+                           border-t border-gray-700 sm:border-t-0"> <!-- 모바일에서만 윗 테두리(구분선) 적용 -->
+                RESET
+            </button>
+        </div>
+
+        <!-- 메시지 박스 (Alert 대체) -->
+        <div id="message-box" class="mt-8 p-3 text-base rounded-none bg-gray-800 text-gray-200 text-center hidden border border-gray-700">
+            <!-- 여기에 메시지가 표시됩니다. -->
+        </div>
+
+    </div>
+
+    <script>
+        // DOM 요소 가져오기
+        const timerDisplay = document.getElementById('timer-display');
+        const startPauseBtn = document.getElementById('start-pause-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const messageBox = document.getElementById('message-box');
+
+        // 상태 변수 (카운트다운 타이머용)
+        let maxSeconds = 300; // 초기값 5분 (5 * 60)
+        let seconds = maxSeconds; // 현재 남은 시간 (초 단위)
+        let timerId = null; 
+        let isRunning = false;
+        let inputBuffer = ''; // 키 입력 버퍼
+
+        // CSS/HTML 상수
+        const SETTABLE_CLASS = 'timer-settable';
+        const EDITABLE_ATTRIBUTE = 'contenteditable';
+        const MAX_TIME_SECONDS = 5999; // 99분 59초
+        const MIN_TIME_SECONDS = 60; // 1분 00초
+        const MAX_INPUT_LENGTH = 2; // 분 입력 최대 길이 (00~99분 = 2자리)
+
+        // 콜론 스타일 HTML
+        const STYLED_COLON = '<span class="raised-colon">:</span>';
+
+        /**
+         * 숫자를 MM:SS 형식의 일반 문자열로 변환합니다. (메시지 및 입력 모드에서 사용)
+         */
+        function formatTimeText(totalSeconds) {
+            if (totalSeconds < 0) totalSeconds = 0; 
+
+            const minutes = Math.floor(totalSeconds / 60);
+            const remainingSeconds = totalSeconds % 60;
+            
+            const paddedMinutes = String(minutes).padStart(2, '0');
+            const paddedSeconds = String(remainingSeconds).padStart(2, '0');
+            
+            return `${paddedMinutes}:${paddedSeconds}`;
+        }
+        
+        /**
+         * 숫자를 MM:SS 형식의 HTML 문자열로 변환합니다. (실행/정지 모드 디스플레이용)
+         */
+        function formatTimeHTML(totalSeconds) {
+            if (totalSeconds < 0) totalSeconds = 0; 
+
+            const minutes = Math.floor(totalSeconds / 60);
+            const remainingSeconds = totalSeconds % 60;
+            
+            const paddedMinutes = String(minutes).padStart(2, '0');
+            const paddedSeconds = String(remainingSeconds).padStart(2, '0');
+            
+            return `${paddedMinutes}${STYLED_COLON}${paddedSeconds}`;
+        }
+
+        /**
+         * 분을 MM:00 형식의 일반 문자열로 변환합니다. (입력 모드에서 사용)
+         */
+        function formatMinutesOnlyText(minutes) {
+            const paddedMinutes = String(minutes).padStart(2, '0');
+            return `${paddedMinutes}:00`;
+        }
+
+
+        /**
+         * 타이머 디스플레이를 업데이트하고, 설정 가능 상태를 관리합니다.
+         */
+        function updateDisplay() {
+            // 타이머가 멈춰있고, 사용자가 현재 타이머 디스플레이에 포커스를 맞춘 상태
+            const isInputMode = !isRunning && document.activeElement === timerDisplay;
+            
+            if (!isInputMode) {
+                // 실행 중이거나 정지 상태이지만 포커스가 없을 때: 콜론 스타일 적용된 HTML 사용
+                timerDisplay.innerHTML = formatTimeHTML(seconds);
+            } else {
+                // 타이핑 입력 모드일 때: 단순 텍스트를 사용하여 입력 로직 충돌 방지
+                let currentMinutes = parseInt(inputBuffer || '0', 10);
+                timerDisplay.textContent = formatMinutesOnlyText(currentMinutes); 
+            }
+            
+            // contenteditable 속성 관리
+            if (!isRunning) {
+                timerDisplay.classList.add(SETTABLE_CLASS);
+                timerDisplay.setAttribute(EDITABLE_ATTRIBUTE, 'true');
+                window.getSelection().removeAllRanges(); 
+            } else {
+                timerDisplay.classList.remove(SETTABLE_CLASS);
+                timerDisplay.removeAttribute(EDITABLE_ATTRIBUTE);
+            }
+        }
+
+        /**
+         * 사용자 입력을 초 단위로 파싱합니다.
+         */
+        function parseInputTime(inputString) {
+            const minutes = parseInt(inputString, 10);
+            
+            if (isNaN(minutes) || minutes < 0) {
+                return null;
+            }
+
+            let totalSeconds = minutes * 60;
+
+            if (totalSeconds > MAX_TIME_SECONDS) {
+                totalSeconds = MAX_TIME_SECONDS;
+                showMessage('MAX TIME REACHED (99:59)');
+            } else if (totalSeconds < MIN_TIME_SECONDS) {
+                totalSeconds = MIN_TIME_SECONDS;
+                showMessage('MIN TIME IS 01:00');
+            }
+
+            return totalSeconds;
+        }
+
+        /**
+         * 타이머 디스플레이에 포커스가 갔을 때 호출됩니다.
+         */
+        function handleDisplayFocus() {
+            if (isRunning) return;
+            // 입력 버퍼 초기화 및 디스플레이 초기화
+            inputBuffer = '';
+            // 디스플레이 업데이트는 updateDisplay()가 처리
+            updateDisplay();
+        }
+
+        /**
+         * 타이머 디스플레이에서 포커스가 벗어났을 때 입력값을 저장합니다.
+         */
+        function handleDisplayBlur() {
+            if (isRunning) return; 
+
+            // 입력 버퍼에 값이 없거나 0분인 경우, 기존 MAX 시간으로 복구
+            if (inputBuffer === '' || parseInt(inputBuffer, 10) === 0) {
+                 seconds = maxSeconds;
+                 if (parseInt(inputBuffer, 10) === 0) {
+                    showMessage('MIN TIME IS 01:00. RESTORED TO PREVIOUS TIME.');
+                 }
+            } else {
+                let newSeconds = parseInputTime(inputBuffer);
+                
+                if (newSeconds !== null) {
+                    maxSeconds = newSeconds;
+                    seconds = maxSeconds;
+                    showMessage(`TIME SET TO ${formatTimeText(maxSeconds)}`, 'hidden');
+                } else {
+                    // 유효하지 않은 입력인 경우 기존 MAX 값으로 복원
+                    showMessage('INVALID INPUT. RESTORED TO PREVIOUS TIME.');
+                    seconds = maxSeconds;
+                }
+            }
+            // 최종적으로 MAX 시간으로 디스플레이를 업데이트 (innerHTML 사용)
+            updateDisplay(); 
+        }
+
+        /**
+         * 키 입력 실시간 처리 및 Enter 키 처리를 위한 핸들러
+         */
+        function handleDisplayKeydown(e) {
+            if (isRunning) {
+                e.preventDefault();
+                return;
+            }
+            
+            // Enter 키를 누르면 blur 이벤트 발생시켜 저장
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                timerDisplay.blur();
+                return;
+            }
+            
+            // 숫자 키 처리
+            if (e.key >= '0' && e.key <= '9') {
+                e.preventDefault(); 
+                
+                // 버퍼 길이 제한 (최대 2자리)
+                if (inputBuffer.length < MAX_INPUT_LENGTH) {
+                    inputBuffer += e.key;
+                } else {
+                    // 세 번째 숫자가 입력되면: 기존 버퍼를 지우고 새로 입력된 숫자만 남김
+                    inputBuffer = e.key;
+                }
+                
+                // 버퍼 변경 시 디스플레이 업데이트 (입력 모드에서는 updateDisplay()가 textContent 사용)
+                updateDisplay(); 
+            } 
+            
+            // 백스페이스 처리
+            else if (e.key === 'Backspace') {
+                e.preventDefault();
+                inputBuffer = inputBuffer.slice(0, -1);
+                updateDisplay(); 
+            }
+            
+            // 그 외 키 (Shift, Alt, Ctrl, Cmd, Arrow 등)는 무시
+        }
+        
+        /**
+         * 1분 단위로 MAX 시간을 설정합니다. (휠 스크롤 이벤트 핸들러)
+         */
+        function handleScroll(e) {
+            if (isRunning) {
+                showMessage('PAUSE OR RESET TO CHANGE TIME');
+                return;
+            }
+
+            e.preventDefault(); 
+
+            const minute = 60;
+            const scrollDirection = e.deltaY; 
+
+            if (scrollDirection < 0) {
+                // 스크롤 업 (시간 증가)
+                maxSeconds = Math.min(MAX_TIME_SECONDS, maxSeconds + minute);
+                if (maxSeconds === MAX_TIME_SECONDS) {
+                     showMessage('MAX TIME REACHED (99:59)');
+                }
+            } else if (scrollDirection > 0) {
+                // 스크롤 다운 (시간 감소)
+                maxSeconds = Math.max(MIN_TIME_SECONDS, maxSeconds - minute);
+                if (maxSeconds === MIN_TIME_SECONDS) {
+                    showMessage('MIN TIME IS 01:00');
+                }
+            }
+            
+            seconds = maxSeconds;
+            updateDisplay();
+        }
+
+        /**
+         * 버튼 색상을 초기화하고 새 색상을 적용합니다.
+         */
+        function setButtonState(btn, removeClasses, addClasses) {
+            const removeArray = removeClasses.split(' ').filter(c => c.trim() !== '');
+            const addArray = addClasses.split(' ').filter(c => c.trim() !== '');
+
+            btn.classList.remove(...removeArray);
+            btn.classList.add(...addArray);
+        }
+
+        /**
+         * 타이머를 시작하거나 일시정지합니다. (카운트다운 로직)
+         */
+        function startPauseTimer() {
+            const runningStateClasses = 'bg-white hover:bg-gray-200 text-black'; 
+            const pausedStateClasses = 'bg-white hover:bg-gray-300 text-black'; 
+            const allStates = 'bg-white hover:bg-gray-200 hover:bg-gray-300 text-black';
+
+            if (seconds === 0 && !isRunning) {
+                showMessage('SET TIME TO START (SCROLL OR TYPE ON DISPLAY)');
+                return;
+            }
+
+            if (isRunning) {
+                // 현재 실행 중 -> 일시정지
+                clearInterval(timerId);
+                timerId = null;
+                isRunning = false;
+                
+                startPauseBtn.textContent = 'RESUME';
+                setButtonState(startPauseBtn, allStates, pausedStateClasses);
+                showMessage('TIMER PAUSED');
+
+            } else {
+                // 현재 정지 상태 -> 시작 또는 재시작
+                if (timerId === null) {
+                    if (seconds === 0) {
+                        seconds = maxSeconds;
+                    }
+
+                    timerId = setInterval(() => {
+                        seconds--;
+                        updateDisplay();
+
+                        if (seconds <= 0) {
+                            // 타이머 종료 로직
+                            clearInterval(timerId);
+                            timerId = null;
+                            isRunning = false;
+                            seconds = 0; 
+                            updateDisplay();
+                            
+                            startPauseBtn.textContent = 'START';
+                            setButtonState(startPauseBtn, allStates, runningStateClasses);
+                            showMessage('TIME UP!');
+                            return; 
+                        }
+                    }, 1000); 
+                }
+                isRunning = true;
+
+                // 실행 중 (RUNNING) 상태: 일시정지 버튼 (STOP)
+                startPauseBtn.textContent = 'STOP';
+                setButtonState(startPauseBtn, allStates, runningStateClasses);
+                showMessage('', 'hidden'); 
+            }
+            updateDisplay(); // contenteditable 상태 업데이트
+        }
+
+        /**
+         * 타이머를 MAX 설정 시간으로 초기화합니다.
+         */
+        function resetTimer() {
+            const allStates = 'bg-white hover:bg-gray-200 hover:bg-gray-300 text-black';
+            const initialStateClasses = 'bg-white hover:bg-gray-200 text-black';
+
+            // 실행 중인 타이머 정지
+            if (timerId !== null) {
+                clearInterval(timerId);
+                timerId = null;
+            }
+
+            // 상태 초기화: 현재 남은 시간을 MAX 시간으로 복구
+            seconds = maxSeconds;
+            isRunning = false;
+            inputBuffer = ''; // 리셋 시 입력 버퍼도 초기화
+
+            // UI 업데이트: MAX 시간 표시, 버튼을 'START' 상태로 복구
+            updateDisplay();
+            startPauseBtn.textContent = 'START';
+            setButtonState(startPauseBtn, allStates, initialStateClasses);
+            showMessage('', 'hidden');
+        }
+
+        /**
+         * 사용자에게 메시지를 표시합니다. (alert 대체)
+         */
+        function showMessage(message, hideClass = '') {
+            if (hideClass === 'hidden') {
+                messageBox.classList.add('hidden');
+            } else {
+                messageBox.textContent = message.toUpperCase(); // 메시지를 대문자로 표시
+                messageBox.classList.remove('hidden');
+                
+                // 3초 후 메시지 자동 숨김
+                setTimeout(() => {
+                    messageBox.classList.add('hidden');
+                }, 3000);
+            }
+        }
+
+        // 이벤트 리스너 설정
+        startPauseBtn.addEventListener('click', startPauseTimer);
+        resetBtn.addEventListener('click', resetTimer);
+        
+        // 타이머 설정 기능: 휠 이벤트 (스크롤) 및 타이핑 이벤트 추가
+        timerDisplay.addEventListener('wheel', handleScroll);
+        timerDisplay.addEventListener('blur', handleDisplayBlur);
+        timerDisplay.addEventListener('focus', handleDisplayFocus);
+        timerDisplay.addEventListener('keydown', handleDisplayKeydown);
+
+
+        // 초기 디스플레이 설정
+        updateDisplay();
+    </script>
+
+</body>
+</html>
